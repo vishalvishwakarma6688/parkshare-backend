@@ -1,0 +1,15 @@
+services:
+  parkshare-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: parkshare-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    volumes:
+      - ./prisma:/app/prisma
+      - ./logs:/app/logs
+      - ./uploads:/app/uploads

@@ -1,0 +1,719 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// CORE IDENTITY, AUTH & TRUST TABLES (PRD Sections 5 & 9)
+// ============================================================================
+
+model User {
+  id           String    @id @default(uuid())
+  phone        String    @unique
+  name         String?
+  email        String?   @unique
+  photoUrl     String?   @map("photo_url")
+  // Roles: SEEKER | HOST | BOTH | SUPPORT | ADMIN | SUPER_ADMIN
+  role         String    @default("SEEKER")
+  // Trust levels: BASIC | VERIFIED | TRUSTED | HOST_VERIFIED
+  trustLevel   String    @default("BASIC") @map("trust_level")
+  // Status: ACTIVE | SUSPENDED | BANNED | DELETED
+  status       String    @default("ACTIVE")
+  language     String    @default("en")
+  // Encrypted sensitive payout destination / UPI reference (AES-256-GCM)
+  payoutUpi           String?   @map("payout_upi")
+  payoutBank          String?   @map("payout_bank")
+  referralCode        String?   @unique @map("referral_code")
+  referredBy          String?   @map("referred_by")
+  hostCancelCount     Int       @default(0) @map("host_cancel_count")
+  rankingPenaltyScore Int       @default(0) @map("ranking_penalty_score")
+  deletedAt           DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  kycRecords       KycRecord[]
+  vehicles         Vehicle[]
+  devices          UserDevice[]
+  refreshTokens    RefreshToken[]
+  hostedSpots      Spot[]          @relation("HostSpots")
+  bookingsAsSeeker Booking[]       @relation("SeekerBookings")
+  monthlyPasses    MonthlyPass[]   @relation("SeekerPasses")
+  waitlistEntries  WaitlistEntry[]
+  referralsMade    Referral[]      @relation("ReferrerUser")
+  referralReceived Referral?       @relation("ReferredUser")
+  supportTickets   SupportTicket[]
+  corporateMembers CorporateMember[]
+  insuranceClaims  InsuranceClaim[]
+  wallet           Wallet?
+  payouts          Payout[]
+  reviewsGiven     Review[]        @relation("ReviewerReviews")
+  reviewsReceived  Review[]        @relation("RevieweeReviews")
+  messagesSent     Message[]       @relation("SenderMessages")
+  disputesRaised   Dispute[]       @relation("DisputeRaiser")
+  notifications    Notification[]
+  auditLogs        AuditLog[]      @relation("ActorAuditLogs")
+  blocksInitiated  UserBlock[]     @relation("BlockerUsers")
+  blocksReceived   UserBlock[]     @relation("BlockedUsers")
+
+  @@index([role, status])
+  @@index([trustLevel])
+  @@map("users")
+}
+
+model OtpCode {
+  id          String    @id @default(uuid())
+  phone       String
+  codeHash    String    @map("code_hash")
+  purpose     String    @default("LOGIN") // LOGIN | RECOVERY | PHONE_CHANGE
+  attempts    Int       @default(0)
+  lockedUntil DateTime? @map("locked_until")
+  expiresAt   DateTime  @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
+  ipAddress   String?   @map("ip_address")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([phone, createdAt])
+  @@index([phone, expiresAt])
+  @@map("otp_codes")
+}
+
+model UserDevice {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  deviceId   String   @map("device_id")
+  platform   String?  // android | ios | web
+  appVersion String?  @map("app_version")
+  fcmToken   String?  @map("fcm_token")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+  @@map("user_devices")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  deviceId   String?   @map("device_id")
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  replacedBy String?   @map("replaced_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model KycRecord {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  // Type: AADHAAR | PAN | DRIVING_LICENCE | SELFIE | OWNERSHIP_PROOF | BANK_PENNY_DROP
+  type           String
+  // Never store full Aadhaar! Only masked value or DigiLocker/provider token
+  referenceToken String    @map("reference_token")
+  maskedNumber   String?   @map("masked_number")
+  documentUrl    String?   @map("document_url")
+  // Status: PENDING | APPROVED | REJECTED
+  status         String    @default("PENDING")
+  rejectionNote  String?   @map("rejection_note")
+  verifiedAt     DateTime? @map("verified_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([status])
+  @@map("kyc_records")
+}
+
+model Vehicle {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  plateNo   String   @unique @map("plate_no")
+  // Type: TWO_WHEELER | HATCHBACK | SEDAN | SUV
+  type      String
+  makeModel String?  @map("make_model")
+  color     String?
+  rcDocUrl  String?  @map("rc_doc_url")
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookings      Booking[]
+  monthlyPasses MonthlyPass[]
+
+  @@index([userId])
+  @@map("vehicles")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  reason    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("BlockerUsers", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockedUsers", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@map("user_blocks")
+}
+
+// ============================================================================
+// PARKING SPOTS, AVAILABILITY & PRICING TABLES
+// ============================================================================
+
+model Spot {
+  id                String   @id @default(uuid())
+  hostId            String   @map("host_id")
+  title             String
+  description       String?
+  societyName       String?  @map("society_name")
+  societyId         String?  @map("society_id")
+  tower             String?
+  spotNumber        String?  @map("spot_number")
+  address           String
+  city              String   @default("Noida")
+  pincode           String?
+  lat               Float
+  lng               Float
+  // Type: COVERED | OPEN | BASEMENT
+  type              String
+  // Vehicle size: TWO_WHEELER | HATCHBACK | SEDAN | SUV
+  vehicleSize       String   @map("vehicle_size")
+  hasEv             Boolean  @default(false) @map("has_ev")
+  instantBook       Boolean  @default(false) @map("instant_book")
+  // JSON-encoded arrays/strings for SQLite compatibility
+  photos            String   @default("[]")
+  videoUrl          String?  @map("video_url")
+  rules             String   @default("[]")
+  ownershipProofUrl String?  @map("ownership_proof_url")
+  societyDeclaration Boolean @default(false) @map("society_declaration")
+  // Status: DRAFT | PENDING_APPROVAL | ACTIVE | PAUSED | REJECTED
+  status            String   @default("PENDING_APPROVAL")
+  rejectionReason   String?  @map("rejection_reason")
+  ratingAvg         Float    @default(0) @map("rating_avg")
+  ratingCount       Int      @default(0) @map("rating_count")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  host          User               @relation("HostSpots", fields: [hostId], references: [id], onDelete: Cascade)
+  society       Society?           @relation(fields: [societyId], references: [id], onDelete: SetNull)
+  pricing       Pricing?
+  availability SpotAvailability[]
+  blackouts    SpotBlackout[]
+  bookings     Booking[]
+  monthlyPasses MonthlyPass[]
+
+  @@index([hostId])
+  @@index([status, city])
+  @@index([lat, lng])
+  @@map("spots")
+}
+
+model SpotAvailability {
+  id        String    @id @default(uuid())
+  spotId    String    @map("spot_id")
+  dayOfWeek Int       @map("day_of_week") // 0 (Sunday) - 6 (Saturday)
+  startTime String    @map("start_time")  // "09:00"
+  endTime   String    @map("end_time")    // "19:00"
+  validFrom DateTime? @map("valid_from")
+  validTo   DateTime? @map("valid_to")
+  isActive  Boolean   @default(true) @map("is_active")
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+
+  @@index([spotId, dayOfWeek])
+  @@map("spot_availability")
+}
+
+model SpotBlackout {
+  id            String   @id @default(uuid())
+  spotId        String   @map("spot_id")
+  startDatetime DateTime @map("start_datetime")
+  endDatetime   DateTime @map("end_datetime")
+  reason        String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+
+  @@index([spotId, startDatetime, endDatetime])
+  @@map("spot_blackouts")
+}
+
+model Pricing {
+  id       String   @id @default(uuid())
+  spotId   String   @unique @map("spot_id")
+  hourly   Float?
+  daily    Float?
+  monthly  Float?
+  deposit  Float    @default(0)
+  currency String   @default("INR")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+
+  @@map("pricing")
+}
+
+// ============================================================================
+// BOOKINGS, EXTENSIONS, PAYMENTS, WALLETS & PAYOUTS
+// ============================================================================
+
+model Booking {
+  id              String    @id @default(uuid())
+  bookingCode     String    @unique @map("booking_code")
+  spotId          String    @map("spot_id")
+  seekerId        String    @map("seeker_id")
+  vehicleId       String    @map("vehicle_id")
+  // Duration mode: HOURLY | DAILY | MONTHLY
+  bookingType     String    @default("HOURLY") @map("booking_type")
+  startTime       DateTime  @map("start_time")
+  endTime         DateTime  @map("end_time")
+  // Status: PENDING_PAYMENT | PENDING_HOST_APPROVAL | CONFIRMED | CHECKED_IN | CHECKED_OUT | COMPLETED | CANCELLED_BY_SEEKER | CANCELLED_BY_HOST | EXPIRED | DISPUTED
+  status          String    @default("PENDING_PAYMENT")
+  baseAmount      Float     @map("base_amount")
+  serviceFee      Float     @default(0) @map("service_fee")
+  gstAmount       Float     @default(0) @map("gst_amount")
+  depositAmount   Float     @default(0) @map("deposit_amount")
+  overstayAmount  Float     @default(0) @map("overstay_amount")
+  evChargeAmount  Float     @default(0) @map("ev_charge_amount")
+  totalAmount     Float     @map("total_amount")
+  commission      Float     @default(0)
+  hostPayout      Float     @default(0) @map("host_payout")
+  checkInOtp      String?   @map("check_in_otp")
+  checkInAt       DateTime? @map("check_in_at")
+  checkInPhoto    String?   @map("check_in_photo")
+  checkOutAt      DateTime? @map("check_out_at")
+  checkOutPhoto   String?   @map("check_out_photo")
+  hostConfirmedAt DateTime? @map("host_confirmed_at")
+  cancelledBy     String?   @map("cancelled_by")
+  cancelReason    String?   @map("cancel_reason")
+  cancelledAt         DateTime? @map("cancelled_at")
+  expiresAt           DateTime? @map("expires_at")
+  reminder1hSentAt    DateTime? @map("reminder_1h_sent_at")
+  reminder15mSentAt   DateTime? @map("reminder_15m_sent_at")
+  overstayAlertSentAt DateTime? @map("overstay_alert_sent_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  spot       Spot               @relation(fields: [spotId], references: [id])
+  seeker     User               @relation("SeekerBookings", fields: [seekerId], references: [id])
+  vehicle    Vehicle            @relation(fields: [vehicleId], references: [id])
+  extensions BookingExtension[]
+  payments   Payment[]
+  reviews    Review[]
+  messages        Message[]
+  disputes        Dispute[]
+  evSessions      EvSession[]
+  insuranceClaims InsuranceClaim[]
+
+  @@index([spotId, startTime, endTime])
+  @@index([seekerId, status])
+  @@index([status])
+  @@map("bookings")
+}
+
+model BookingExtension {
+  id              String   @id @default(uuid())
+  bookingId       String   @map("booking_id")
+  previousEndTime DateTime @map("previous_end_time")
+  newEndTime      DateTime @map("new_end_time")
+  extraAmount     Float    @map("extra_amount")
+  isOverstay      Boolean  @default(false) @map("is_overstay")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("booking_extensions")
+}
+
+model Payment {
+  id           String   @id @default(uuid())
+  bookingId    String   @map("booking_id")
+  gateway      String   @default("RAZORPAY") // RAZORPAY | CASHFREE | MOCK
+  gatewayRef   String?  @unique @map("gateway_ref")
+  orderId      String?  @unique @map("order_id")
+  amount       Float
+  currency     String   @default("INR")
+  // Status: CREATED | AUTHORIZED | CAPTURED | HELD | RELEASED | PARTIALLY_REFUNDED | REFUNDED | FAILED
+  status       String   @default("CREATED")
+  method       String?  // UPI | CARD | NETBANKING | WALLET
+  refundAmount Float    @default(0) @map("refund_amount")
+  refundRef    String?  @map("refund_ref")
+  invoiceNo    String?  @unique @map("invoice_no")
+  metadata     String?  // JSON string
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("payments")
+}
+
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String   @unique @map("user_id")
+  balance   Float    @default(0)
+  hold      Float    @default(0)
+  currency  String   @default("INR")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("wallets")
+}
+
+model Payout {
+  id          String    @id @default(uuid())
+  hostId      String    @map("host_id")
+  amount      Float
+  fee         Float     @default(0)
+  netAmount   Float     @default(0) @map("net_amount")
+  mode        String    @default("STANDARD") // STANDARD (T+1) | INSTANT
+  currency    String    @default("INR")
+  // Status: REQUESTED | PROCESSING | PAID | FAILED
+  status      String    @default("REQUESTED")
+  destination String?   // Masked UPI / bank reference
+  bankRef     String?   @map("bank_ref")
+  failureNote String?   @map("failure_note")
+  requestedAt DateTime  @default(now()) @map("requested_at")
+  paidAt      DateTime? @map("paid_at")
+
+  host User @relation(fields: [hostId], references: [id])
+
+  @@index([hostId, status])
+  @@map("payouts")
+}
+
+// ============================================================================
+// TRUST, COMMUNICATION, SUPPORT & AUDIT TABLES
+// ============================================================================
+
+model Review {
+  id         String   @id @default(uuid())
+  bookingId  String   @map("booking_id")
+  reviewerId String   @map("reviewer_id")
+  revieweeId String   @map("reviewee_id")
+  rating     Int      // 1..5
+  comment    String?
+  isFlagged  Boolean  @default(false) @map("is_flagged")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  reviewer User    @relation("ReviewerReviews", fields: [reviewerId], references: [id])
+  reviewee User    @relation("RevieweeReviews", fields: [revieweeId], references: [id])
+
+  @@unique([bookingId, reviewerId])
+  @@index([revieweeId])
+  @@map("reviews")
+}
+
+model Message {
+  id        String    @id @default(uuid())
+  bookingId String    @map("booking_id")
+  senderId  String    @map("sender_id")
+  body      String
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  sender  User    @relation("SenderMessages", fields: [senderId], references: [id])
+
+  @@index([bookingId, createdAt])
+  @@map("messages")
+}
+
+model Dispute {
+  id         String    @id @default(uuid())
+  bookingId  String    @map("booking_id")
+  raisedBy   String    @map("raised_by")
+  // Reason: SPOT_OCCUPIED | VEHICLE_BLOCKED | DAMAGE | OVERSTAY | RUDE_BEHAVIOUR | OTHER
+  reason     String
+  description String?
+  evidence   String    @default("[]") // JSON array of URLs
+  // Status: OPEN | UNDER_REVIEW | RESOLVED | REJECTED
+  status     String    @default("OPEN")
+  resolution String?
+  resolvedBy String?   @map("resolved_by")
+  resolvedAt DateTime? @map("resolved_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+  raiser  User    @relation("DisputeRaiser", fields: [raisedBy], references: [id])
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("disputes")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  type      String
+  title     String
+  body      String
+  payload   String?   // JSON string
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?  @map("actor_id")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  metadata  String?  // JSON string
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("ActorAuditLogs", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// PHASE 2 & PLATFORM OPERATIONS TABLES
+// ============================================================================
+
+model MonthlyPass {
+  id              String    @id @default(uuid())
+  passCode        String    @unique @map("pass_code")
+  spotId          String    @map("spot_id")
+  seekerId        String    @map("seeker_id")
+  vehicleId       String    @map("vehicle_id")
+  monthlyAmount   Float     @map("monthly_amount")
+  depositAmount   Float     @default(0) @map("deposit_amount")
+  autoRenew       Boolean   @default(true) @map("auto_renew")
+  // Status: ACTIVE | PAUSED | CANCELLED | EXPIRED
+  status          String    @default("ACTIVE")
+  currentStart    DateTime  @map("current_start")
+  currentEnd      DateTime  @map("current_end")
+  nextRenewalAt   DateTime? @map("next_renewal_at")
+  cancelledAt     DateTime? @map("cancelled_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  spot    Spot    @relation(fields: [spotId], references: [id])
+  seeker  User    @relation("SeekerPasses", fields: [seekerId], references: [id])
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+
+  @@index([seekerId, status])
+  @@index([spotId, status])
+  @@index([nextRenewalAt])
+  @@map("monthly_passes")
+}
+
+model WaitlistEntry {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  label          String?   // e.g. "Near Noida Sector 62 Metro"
+  lat            Float
+  lng            Float
+  radiusKm       Float     @default(3) @map("radius_km")
+  vehicleSize    String?   @map("vehicle_size")
+  hasEv          Boolean?  @map("has_ev")
+  maxHourlyPrice Float?    @map("max_hourly_price")
+  isActive       Boolean   @default(true) @map("is_active")
+  lastNotifiedAt DateTime? @map("last_notified_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, lat, lng])
+  @@index([userId])
+  @@map("waitlist_entries")
+}
+
+model Referral {
+  id             String    @id @default(uuid())
+  referrerId     String    @map("referrer_id")
+  referredUserId String    @unique @map("referred_user_id")
+  referralCode   String    @map("referral_code")
+  rewardType     String    @default("HOST_ONBOARD") @map("reward_type") // HOST_ONBOARD | FIRST_BOOKING
+  rewardAmount   Float     @default(200) @map("reward_amount")
+  // Status: PENDING | REWARDED | CANCELLED
+  status         String    @default("PENDING")
+  rewardedAt     DateTime? @map("rewarded_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  referrer     User @relation("ReferrerUser", fields: [referrerId], references: [id], onDelete: Cascade)
+  referredUser User @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId, status])
+  @@map("referrals")
+}
+
+model SupportTicket {
+  id          String    @id @default(uuid())
+  ticketCode  String    @unique @map("ticket_code")
+  userId      String    @map("user_id")
+  // Category: ACCOUNT | PAYMENT | BOOKING | LISTING | SAFETY | OTHER
+  category    String    @default("OTHER")
+  subject     String
+  message     String
+  // Priority: LOW | NORMAL | HIGH | URGENT
+  priority    String    @default("NORMAL")
+  // Status: OPEN | IN_PROGRESS | RESOLVED | CLOSED
+  status      String    @default("OPEN")
+  adminReply  String?   @map("admin_reply")
+  assignedTo  String?   @map("assigned_to")
+  resolvedAt  DateTime? @map("resolved_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, priority])
+  @@map("support_tickets")
+}
+
+model PlatformConfig {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String   // JSON-encoded value
+  description String?
+  isPublic    Boolean  @default(false) @map("is_public")
+  updatedBy   String?  @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_configs")
+}
+
+model FaqItem {
+  id        String   @id @default(uuid())
+  category  String   @default("General")
+  question  String
+  answer    String
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, sortOrder])
+  @@map("faq_items")
+}
+
+// ============================================================================
+// PHASE 3 TABLES: SOCIETIES/RWA, EV METERING, CORPORATE B2B, INSURANCE
+// ============================================================================
+
+model Society {
+  id                  String   @id @default(uuid())
+  name                String
+  city                String   @default("Noida")
+  address             String
+  rwaContactName      String?  @map("rwa_contact_name")
+  rwaContactPhone     String?  @map("rwa_contact_phone")
+  maxOutsideVehicles  Int      @default(50) @map("max_outside_vehicles")
+  isPartnerApproved   Boolean  @default(true) @map("is_partner_approved")
+  gateApiKey          String?  @unique @map("gate_api_key")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  spots Spot[]
+
+  @@index([city, isPartnerApproved])
+  @@map("societies")
+}
+
+model EvSession {
+  id          String    @id @default(uuid())
+  bookingId   String    @map("booking_id")
+  kwhConsumed Float     @map("kwh_consumed")
+  ratePerKwh  Float     @map("rate_per_kwh")
+  totalCost   Float     @map("total_cost")
+  meterRef    String?   @map("meter_ref")
+  startedAt   DateTime  @default(now()) @map("started_at")
+  endedAt     DateTime? @map("ended_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("ev_sessions")
+}
+
+model CorporateAccount {
+  id           String   @id @default(uuid())
+  companyName  String   @map("company_name")
+  gstNumber    String?  @map("gst_number")
+  billingEmail String   @map("billing_email")
+  monthlySeats Int      @default(10) @map("monthly_seats")
+  monthlyRate  Float    @default(0) @map("monthly_rate")
+  status       String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  members CorporateMember[]
+
+  @@map("corporate_accounts")
+}
+
+model CorporateMember {
+  id                 String   @id @default(uuid())
+  corporateAccountId String   @map("corporate_account_id")
+  userId             String   @map("user_id")
+  employeeCode       String?  @map("employee_code")
+  role               String   @default("EMPLOYEE") // MANAGER | EMPLOYEE
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  corporateAccount CorporateAccount @relation(fields: [corporateAccountId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([corporateAccountId, userId])
+  @@map("corporate_members")
+}
+
+model InsuranceClaim {
+  id           String    @id @default(uuid())
+  claimCode    String    @unique @map("claim_code")
+  bookingId    String    @map("booking_id")
+  claimantId   String    @map("claimant_id")
+  incidentType String    @map("incident_type") // SCRATCH | DENT | THEFT | THIRD_PARTY_DAMAGE
+  description  String
+  evidence     String    @default("[]") // JSON array of URLs
+  claimAmount  Float     @default(0) @map("claim_amount")
+  // Status: SUBMITTED | UNDER_REVIEW | APPROVED | REJECTED | PAID
+  status       String    @default("SUBMITTED")
+  policyRef    String?   @map("policy_ref")
+  adminNote    String?   @map("admin_note")
+  resolvedAt   DateTime? @map("resolved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  booking  Booking @relation(fields: [bookingId], references: [id])
+  claimant User    @relation(fields: [claimantId], references: [id])
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("insurance_claims")
+}

@@ -1,0 +1,31 @@
+const ROLES = Object.freeze({
+  SEEKER: 'SEEKER',
+  HOST: 'HOST',
+  BOTH: 'BOTH',
+  SUPPORT: 'SUPPORT',
+  ADMIN: 'ADMIN',
+  SUPER_ADMIN: 'SUPER_ADMIN',
+});
+
+const TRUST_LEVELS = Object.freeze({
+  BASIC: 'BASIC',
+  VERIFIED: 'VERIFIED',
+  TRUSTED: 'TRUSTED',
+  HOST_VERIFIED: 'HOST_VERIFIED',
+});
+
+const TRUST_RANK = Object.freeze({
+  [TRUST_LEVELS.BASIC]: 0,
+  [TRUST_LEVELS.VERIFIED]: 1,
+  [TRUST_LEVELS.TRUSTED]: 2,
+  [TRUST_LEVELS.HOST_VERIFIED]: 3,
+});
+
+const ADMIN_ROLES = Object.freeze([ROLES.SUPPORT, ROLES.ADMIN, ROLES.SUPER_ADMIN]);
+
+module.exports = {
+  ROLES,
+  TRUST_LEVELS,
+  TRUST_RANK,
+  ADMIN_ROLES,
+};
