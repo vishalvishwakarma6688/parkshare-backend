@@ -33,7 +33,7 @@ const getPolicies = asyncHandler(async (_req, res) => {
       evRatePerKwhInr: runtime.evRatePerKwh,
       instantPayoutFeePercent: runtime.instantPayoutFeePercent,
     },
-    privacy: 'ParkShare complies with the Digital Personal Data Protection Act, 2023. Full Aadhaar numbers are never stored. Users can request account deletion anytime via DELETE /api/v1/me.',
+    privacy: 'ParkShare complies with the Digital Personal Data Protection Act, 2023. Full Aadhaar numbers are never stored, and you can delete your account anytime from Profile settings in the app.',
     liability: 'ParkShare operates strictly as a marketplace connecting parking hosts and seekers.',
   };
   return sendSuccess(res, policies, 'Platform policies fetched');
