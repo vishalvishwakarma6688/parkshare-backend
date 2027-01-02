@@ -2,6 +2,12 @@
 
 Function-based Node.js + Express + SQLite (Prisma) REST API following a modular monolith architecture aligned with [ParkShare_Product_Document.md](../ParkShare_Product_Document.md).
 
+## Live Deployments
+
+- **Backend API Health:** https://parkshare-backend-emd8.onrender.com/api/v1/health
+- **Public Web App:** https://parkshare-application.vercel.app/
+- **Admin Console:** https://parkshare-admin-web.vercel.app/login
+
 ## Folder Structure
 
 ```text
