@@ -2,6 +2,7 @@ const { prisma, env, isProduction } = require('../../config');
 const { USER_STATUS, ROLES, ADMIN_ROLES } = require('../../constants');
 const {
   createOtpValue,
+  isConfiguredAdminPhone,
   hashOtp,
   verifyOtpHash,
   getOtpExpiry,
@@ -61,7 +62,9 @@ const sendOtp = async ({ phone: rawPhone, purpose = 'LOGIN', ipAddress = null })
     where: { phone },
     select: { role: true },
   });
-  const isAdmin = Boolean(existingUser && ADMIN_ROLES.includes(existingUser.role));
+  const isAdmin = Boolean(
+    (existingUser && ADMIN_ROLES.includes(existingUser.role)) || isConfiguredAdminPhone(phone)
+  );
 
   const otpCode = createOtpValue({ isAdmin });
   const expiresAt = getOtpExpiry();
@@ -136,6 +139,7 @@ const verifyOtp = async ({ phone: rawPhone, otp, role, name, deviceId, platform,
 
   let user = await prisma.user.findUnique({ where: { phone } });
   let isNewUser = false;
+  const shouldBeSuperAdmin = isConfiguredAdminPhone(phone);
 
   if (!user) {
     isNewUser = true;
@@ -143,7 +147,7 @@ const verifyOtp = async ({ phone: rawPhone, otp, role, name, deviceId, platform,
       data: {
         phone,
         name: name || null,
-        role: role || ROLES.SEEKER,
+        role: shouldBeSuperAdmin ? ROLES.SUPER_ADMIN : role || ROLES.SEEKER,
         wallet: { create: { balance: 0, hold: 0, currency: 'INR' } },
       },
     });
@@ -158,6 +162,11 @@ const verifyOtp = async ({ phone: rawPhone, otp, role, name, deviceId, platform,
     });
   } else if (user.status !== USER_STATUS.ACTIVE) {
     throw unauthorized('Your account has been suspended or disabled', 'ACCOUNT_INACTIVE');
+  } else if (shouldBeSuperAdmin && !ADMIN_ROLES.includes(user.role)) {
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: { role: ROLES.SUPER_ADMIN },
+    });
   }
 
   // Upsert device binding (PRD Section 5.1)

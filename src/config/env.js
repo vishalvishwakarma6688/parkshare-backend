@@ -28,6 +28,8 @@ const envSchema = z.object({
   OTP_LOCK_MINUTES: z.coerce.number().int().positive().default(15),
   OTP_MAX_REQUESTS_PER_HOUR: z.coerce.number().int().positive().default(5),
   OTP_DEV_FIXED_CODE: z.string().optional(),
+  ADMIN_PHONES: z.string().optional(),
+  ADMIN_OTP_CODE: z.string().optional(),
 
   RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().int().positive().default(15),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(200),

@@ -2,7 +2,23 @@ const { env, isProduction } = require('../config/env');
 const { generateNumericOtp, sha256, safeCompare } = require('../utils/crypto');
 const { addMinutes, addHours } = require('../utils/date');
 
-const ADMIN_FIXED_OTP = '114970';
+const ADMIN_FIXED_OTP = env.ADMIN_OTP_CODE || '114970';
+
+const normalizePhone = (rawPhone) => {
+  const digits = String(rawPhone).replace(/[^\d+]/g, '');
+  if (digits.startsWith('+')) return digits;
+  if (digits.length === 10) return `+91${digits}`;
+  return `+${digits}`;
+};
+
+const getConfiguredAdminPhones = () =>
+  (env.ADMIN_PHONES || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(normalizePhone);
+
+const isConfiguredAdminPhone = (phone) => getConfiguredAdminPhones().includes(normalizePhone(phone));
 
 const createOtpValue = ({ isAdmin = false } = {}) => {
   if (isAdmin) {
@@ -24,15 +40,9 @@ const getOtpLockUntil = () => addMinutes(new Date(), env.OTP_LOCK_MINUTES);
 
 const getOtpRateLimitWindowStart = () => addHours(new Date(), -1);
 
-const normalizePhone = (rawPhone) => {
-  const digits = String(rawPhone).replace(/[^\d+]/g, '');
-  if (digits.startsWith('+')) return digits;
-  if (digits.length === 10) return `+91${digits}`;
-  return `+${digits}`;
-};
-
 module.exports = {
   createOtpValue,
+  isConfiguredAdminPhone,
   hashOtp,
   verifyOtpHash,
   getOtpExpiry,
