@@ -1,4 +1,7 @@
 const { env } = require('./env');
+const { forbidden } = require('../utils/apiError');
+
+const normalizeOrigin = (origin) => origin.trim().replace(/\/+$/, '');
 
 const buildCorsOptions = () => {
   const raw = env.CORS_ORIGINS.trim();
@@ -7,15 +10,19 @@ const buildCorsOptions = () => {
       ? '*'
       : raw
           .split(',')
-          .map((origin) => origin.trim())
+          .map(normalizeOrigin)
           .filter(Boolean);
 
   return {
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins === '*' || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins === '*') {
         return callback(null, true);
       }
-      return callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      const normalized = normalizeOrigin(origin);
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(forbidden(`Origin ${origin} is not allowed by CORS`, 'CORS_ORIGIN_DENIED'));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

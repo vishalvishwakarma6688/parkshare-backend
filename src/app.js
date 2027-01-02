@@ -24,8 +24,11 @@ const createApp = () => {
   app.use(httpLogger);
 
   // Strict CSP everywhere except Swagger UI route (/api/v1/docs)
-  const strictHelmet = helmet();
-  const docsHelmet = helmet({ contentSecurityPolicy: false });
+  const strictHelmet = helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } });
+  const docsHelmet = helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  });
   app.use((req, res, next) => {
     if (req.path.startsWith(`${env.API_PREFIX}/docs`)) {
       return docsHelmet(req, res, next);
