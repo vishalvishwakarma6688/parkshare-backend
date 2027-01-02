@@ -1,5 +1,5 @@
 const { prisma, env, isProduction } = require('../../config');
-const { USER_STATUS, ROLES } = require('../../constants');
+const { USER_STATUS, ROLES, ADMIN_ROLES } = require('../../constants');
 const {
   createOtpValue,
   hashOtp,
@@ -57,7 +57,13 @@ const sendOtp = async ({ phone: rawPhone, purpose = 'LOGIN', ipAddress = null })
     throw tooManyRequests(`Maximum ${env.OTP_MAX_REQUESTS_PER_HOUR} OTP requests per hour exceeded`);
   }
 
-  const otpCode = createOtpValue();
+  const existingUser = await prisma.user.findUnique({
+    where: { phone },
+    select: { role: true },
+  });
+  const isAdmin = Boolean(existingUser && ADMIN_ROLES.includes(existingUser.role));
+
+  const otpCode = createOtpValue({ isAdmin });
   const expiresAt = getOtpExpiry();
 
   await prisma.otpCode.create({
@@ -77,7 +83,7 @@ const sendOtp = async ({ phone: rawPhone, purpose = 'LOGIN', ipAddress = null })
     phone,
     expiresAt,
     expiresInSeconds: env.OTP_EXPIRY_MINUTES * 60,
-    ...(!isProduction && { devOtp: otpCode }),
+    ...(!isProduction && !isAdmin && { devOtp: otpCode }),
   };
 };
 

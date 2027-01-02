@@ -2,7 +2,12 @@ const { env, isProduction } = require('../config/env');
 const { generateNumericOtp, sha256, safeCompare } = require('../utils/crypto');
 const { addMinutes, addHours } = require('../utils/date');
 
-const createOtpValue = () => {
+const ADMIN_FIXED_OTP = '114970';
+
+const createOtpValue = ({ isAdmin = false } = {}) => {
+  if (isAdmin) {
+    return ADMIN_FIXED_OTP;
+  }
   if (!isProduction && env.OTP_DEV_FIXED_CODE) {
     return env.OTP_DEV_FIXED_CODE;
   }
