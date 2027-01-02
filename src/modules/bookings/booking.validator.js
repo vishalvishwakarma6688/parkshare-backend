@@ -12,6 +12,8 @@ const createBookingSchema = {
     bookingType: z.enum([BOOKING_TYPE.HOURLY, BOOKING_TYPE.DAILY, BOOKING_TYPE.MONTHLY]).default(BOOKING_TYPE.HOURLY),
     startTime: z.string().datetime(),
     endTime: z.string().datetime(),
+    couponCode: z.string().trim().min(2).max(40).optional(),
+    usePoints: z.boolean().optional().default(false),
   }),
 };
 
@@ -50,6 +52,8 @@ const quoteBookingSchema = {
     bookingType: z.enum([BOOKING_TYPE.HOURLY, BOOKING_TYPE.DAILY, BOOKING_TYPE.MONTHLY]).default(BOOKING_TYPE.HOURLY),
     startTime: z.string().datetime(),
     endTime: z.string().datetime(),
+    couponCode: z.string().trim().min(2).max(40).optional(),
+    usePoints: z.boolean().optional().default(false),
   }),
 };
 

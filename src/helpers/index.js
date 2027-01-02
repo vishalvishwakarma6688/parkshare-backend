@@ -13,6 +13,7 @@ const waitlistHelper = require('./waitlist.helper');
 const badgesHelper = require('./badges.helper');
 const referralHelper = require('./referral.helper');
 const configHelper = require('./config.helper');
+const pointsHelper = require('./points.helper');
 
 module.exports = {
   ...jwtHelper,
@@ -30,4 +31,5 @@ module.exports = {
   ...badgesHelper,
   ...referralHelper,
   ...configHelper,
+  ...pointsHelper,
 };

@@ -5,6 +5,7 @@ const { emitToUser } = require('../utils/realtime');
 const { sendNotification } = require('./notification.helper');
 const { recomputeTrustLevel } = require('./trust.helper');
 const { rewardReferralIfEligible } = require('./referral.helper');
+const { getPointsConfig, adjustPoints } = require('./points.helper');
 
 /**
  * Releases held escrow funds for a booking to the host wallet (minus platform commission),
@@ -48,6 +49,22 @@ const releaseBookingEscrow = async (bookingId, { tx = null, confirmedBy = 'HOST'
 
     await recomputeTrustLevel(booking.seekerId, client);
     await rewardReferralIfEligible(booking.seekerId, 'FIRST_BOOKING', client);
+
+    // Auto-earn ParkCoins loyalty points for the seeker on completed stay
+    const ptsCfg = await getPointsConfig();
+    const earnedPoints = Math.round(
+      ((booking.baseAmount * ptsCfg.earnPercent) / 100) * ptsCfg.pointsPerRupee
+    );
+    if (earnedPoints > 0) {
+      await adjustPoints({
+        userId: booking.seekerId,
+        points: earnedPoints,
+        type: 'EARNED_BOOKING',
+        description: `Earned ${earnedPoints} ParkCoins for booking ${booking.bookingCode}`,
+        bookingId: booking.id,
+        tx: client,
+      });
+    }
 
     await sendNotification({
       userId: booking.spot.hostId,

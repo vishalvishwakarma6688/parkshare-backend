@@ -31,6 +31,7 @@ model User {
   referredBy          String?   @map("referred_by")
   hostCancelCount     Int       @default(0) @map("host_cancel_count")
   rankingPenaltyScore Int       @default(0) @map("ranking_penalty_score")
+  pointsBalance       Int       @default(0) @map("points_balance")
   deletedAt           DateTime? @map("deleted_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -48,6 +49,8 @@ model User {
   supportTickets   SupportTicket[]
   corporateMembers CorporateMember[]
   insuranceClaims  InsuranceClaim[]
+  couponRedemptions CouponRedemption[]
+  pointTransactions PointTransaction[]
   wallet           Wallet?
   payouts          Payout[]
   reviewsGiven     Review[]        @relation("ReviewerReviews")
@@ -292,6 +295,10 @@ model Booking {
   depositAmount   Float     @default(0) @map("deposit_amount")
   overstayAmount  Float     @default(0) @map("overstay_amount")
   evChargeAmount  Float     @default(0) @map("ev_charge_amount")
+  couponCode      String?   @map("coupon_code")
+  discountAmount  Float     @default(0) @map("discount_amount")
+  pointsUsed      Int       @default(0) @map("points_used")
+  pointsDiscount  Float     @default(0) @map("points_discount")
   totalAmount     Float     @map("total_amount")
   commission      Float     @default(0)
   hostPayout      Float     @default(0) @map("host_payout")
@@ -321,6 +328,7 @@ model Booking {
   disputes        Dispute[]
   evSessions      EvSession[]
   insuranceClaims InsuranceClaim[]
+  couponRedemption CouponRedemption?
 
   @@index([spotId, startTime, endTime])
   @@index([seekerId, status])
@@ -716,4 +724,73 @@ model InsuranceClaim {
   @@index([bookingId])
   @@index([status])
   @@map("insurance_claims")
+}
+
+// ============================================================================
+// PROMO COUPONS & REDEMPTIONS
+// ============================================================================
+
+model Coupon {
+  id               String    @id @default(uuid())
+  code             String    @unique
+  title            String
+  description      String?
+  // FLAT | PERCENT
+  discountType     String    @default("FLAT") @map("discount_type")
+  discountValue    Float     @map("discount_value")
+  maxDiscount      Float?    @map("max_discount")
+  minOrderAmount   Float     @default(0) @map("min_order_amount")
+  // ALL | HOURLY | DAILY | MONTHLY
+  applicableTo     String    @default("ALL") @map("applicable_to")
+  firstBookingOnly Boolean   @default(false) @map("first_booking_only")
+  usageLimit       Int?      @map("usage_limit")
+  usedCount        Int       @default(0) @map("used_count")
+  perUserLimit     Int       @default(1) @map("per_user_limit")
+  validFrom        DateTime  @default(now()) @map("valid_from")
+  validTo          DateTime? @map("valid_to")
+  isActive         Boolean   @default(true) @map("is_active")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  redemptions CouponRedemption[]
+
+  @@index([isActive, validTo])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id             String   @id @default(uuid())
+  couponId       String   @map("coupon_id")
+  userId         String   @map("user_id")
+  bookingId      String   @unique @map("booking_id")
+  discountAmount Float    @map("discount_amount")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  coupon  Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, userId])
+  @@map("coupon_redemptions")
+}
+
+// ============================================================================
+// LOYALTY POINTS / PARKCOINS LEDGER
+// ============================================================================
+
+model PointTransaction {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  bookingId    String?  @map("booking_id")
+  points       Int      // Positive = earned, Negative = redeemed
+  // EARNED_BOOKING | EARNED_REVIEW | REDEEMED_BOOKING | ADMIN_BONUS | ADJUSTMENT
+  type         String
+  description  String
+  balanceAfter Int      @map("balance_after")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("point_transactions")
 }

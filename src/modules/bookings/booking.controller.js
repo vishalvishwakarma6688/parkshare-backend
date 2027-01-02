@@ -47,7 +47,7 @@ const extendBooking = asyncHandler(async (req, res) => {
 });
 
 const quoteBooking = asyncHandler(async (req, res) => {
-  const quote = await bookingService.quoteBooking(req.body);
+  const quote = await bookingService.quoteBooking(req.body, req.user?.id ?? null);
   return sendSuccess(res, quote, 'Booking price breakup calculated');
 });
 

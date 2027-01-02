@@ -1,6 +1,6 @@
 const { prisma } = require('../../config');
 const { BOOKING_STATUS } = require('../../constants');
-const { sendNotification, notifyAdmins } = require('../../helpers');
+const { sendNotification, notifyAdmins, getPointsConfig, adjustPoints } = require('../../helpers');
 const { notFound, forbidden, badRequest, conflict } = require('../../utils');
 
 const createReview = async ({ bookingId, reviewerId, rating, comment = null }) => {
@@ -45,6 +45,19 @@ const createReview = async ({ bookingId, reviewerId, rating, comment = null }) =
           ratingAvg: Number((agg._avg.rating || 0).toFixed(2)),
           ratingCount: agg._count.rating,
         },
+      });
+    }
+
+    // Credit bonus ParkCoins for leaving a review
+    const ptsCfg = await getPointsConfig();
+    if (ptsCfg.reviewBonus > 0) {
+      await adjustPoints({
+        userId: reviewerId,
+        points: ptsCfg.reviewBonus,
+        type: 'EARNED_REVIEW',
+        description: `Bonus ParkCoins for reviewing booking ${booking.bookingCode}`,
+        bookingId,
+        tx,
       });
     }
 

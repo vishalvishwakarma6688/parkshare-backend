@@ -16,6 +16,14 @@ const {
   updateListingStatusSchema,
 } = require('./admin.validator');
 const adminController = require('./admin.controller');
+const couponController = require('../coupons/coupon.controller');
+const {
+  couponIdParamSchema,
+  createCouponSchema,
+  updateCouponSchema,
+} = require('../coupons/coupon.validator');
+const pointsController = require('../points/points.controller');
+const { adjustPointsSchema } = require('../points/points.validator');
 
 const router = express.Router();
 
@@ -58,6 +66,15 @@ router.patch('/reviews/:id/moderate', validate(moderateReviewSchema), adminContr
 
 router.get('/insurance-claims', adminController.listInsuranceClaims);
 router.patch('/insurance-claims/:id', validate(updateClaimSchema), adminController.updateInsuranceClaim);
+
+router.get('/coupons', couponController.adminList);
+router.post('/coupons', validate(createCouponSchema), couponController.adminCreate);
+router.patch('/coupons/:id', validate(updateCouponSchema), couponController.adminUpdate);
+router.delete('/coupons/:id', validate(couponIdParamSchema), couponController.adminDelete);
+
+router.post('/points/adjust', validate(adjustPointsSchema), pointsController.adminAdjust);
+
+router.get('/referrals', adminController.listReferrals);
 
 router.get('/audit-logs', adminController.listAuditLogs);
 

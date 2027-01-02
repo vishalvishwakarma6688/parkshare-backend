@@ -136,6 +136,11 @@ const updateInsuranceClaim = asyncHandler(async (req, res) => {
   return sendSuccess(res, claim, 'Insurance claim updated');
 });
 
+const listReferrals = asyncHandler(async (_req, res) => {
+  const data = await adminService.listReferrals();
+  return sendSuccess(res, data, 'Referrals fetched');
+});
+
 module.exports = {
   getDashboard,
   listPendingListings,
@@ -164,4 +169,5 @@ module.exports = {
   deleteFaq,
   listInsuranceClaims,
   updateInsuranceClaim,
+  listReferrals,
 };

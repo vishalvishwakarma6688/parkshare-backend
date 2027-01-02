@@ -32,6 +32,7 @@ const sanitizeUser = (user, { includeContact = false } = {}) => {
     trustLevel: user.trustLevel,
     status: user.status,
     language: user.language,
+    ...(includeContact && { pointsBalance: user.pointsBalance ?? 0 }),
     createdAt: user.createdAt,
   };
 };

@@ -12,6 +12,7 @@ const {
   uploadDirectory,
 } = require('./middlewares');
 const apiRoutes = require('./routes');
+const { getHealth } = require('./modules/health/health.controller');
 
 const createApp = () => {
   const app = express();
@@ -47,10 +48,14 @@ const createApp = () => {
     res.json({
       success: true,
       message: `Welcome to ${env.APP_NAME}`,
-      health: `${env.API_PREFIX}/health`,
+      health: '/health',
+      apiHealth: `${env.API_PREFIX}/health`,
       docs: `${env.API_PREFIX}/docs`,
     });
   });
+
+  // Top-level health check (for Render, Docker, and load balancers)
+  app.get('/health', getHealth);
 
   // Mount versioned API routes
   app.use(env.API_PREFIX, apiRoutes);

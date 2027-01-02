@@ -11,6 +11,9 @@ const {
   sanitizeUser,
   isWithinWeeklyAvailability,
   releaseBookingEscrow,
+  getPointsConfig,
+  calculatePointsRedemption,
+  adjustPoints,
   sendNotification,
   notifyAdmins,
   notifyMatchingWaitlistForSpot,
@@ -29,6 +32,7 @@ const {
   forbidden,
   conflict,
 } = require('../../utils');
+const { validateAndComputeCoupon } = require('../coupons/coupon.service');
 
 const formatBooking = (booking) => {
   if (!booking) return null;
@@ -42,7 +46,10 @@ const formatBooking = (booking) => {
 /**
  * Returns exact price breakup before seeker commits to booking (PRD Section 4.3 Step 6).
  */
-const quoteBooking = async ({ spotId, bookingType, startTime, endTime }) => {
+const quoteBooking = async (
+  { spotId, bookingType, startTime, endTime, couponCode = null, usePoints = false },
+  userId = null
+) => {
   const spot = await prisma.spot.findUnique({
     where: { id: spotId },
     include: { pricing: true, availability: true },
@@ -68,12 +75,55 @@ const quoteBooking = async ({ spotId, bookingType, startTime, endTime }) => {
     runtimeConfig,
   });
 
+  let appliedCoupon = null;
+  let discountAmount = 0;
+  if (couponCode) {
+    const validated = await validateAndComputeCoupon({
+      code: couponCode,
+      userId,
+      baseAmount: breakdown.baseAmount,
+      bookingType,
+    });
+    discountAmount = validated.discountAmount;
+    appliedCoupon = {
+      code: validated.coupon.code,
+      title: validated.coupon.title,
+      discountAmount,
+    };
+  }
+
+  let pointsUsed = 0;
+  let pointsDiscount = 0;
+  if (usePoints && userId) {
+    const [u, ptsCfg] = await Promise.all([
+      prisma.user.findUnique({ where: { id: userId }, select: { pointsBalance: true } }),
+      getPointsConfig(),
+    ]);
+    const remainingBase = Math.max(0, breakdown.baseAmount - discountAmount);
+    const redemption = calculatePointsRedemption({
+      userBalance: u?.pointsBalance ?? 0,
+      baseAmount: remainingBase,
+      config: ptsCfg,
+    });
+    pointsUsed = redemption.pointsUsed;
+    pointsDiscount = redemption.pointsDiscount;
+  }
+
   return {
     spotId: spot.id,
     bookingType,
     instantBook: spot.instantBook,
     availableBySchedule,
-    breakdown,
+    appliedCoupon,
+    pointsUsed,
+    pointsDiscount,
+    breakdown: {
+      ...breakdown,
+      discountAmount,
+      pointsUsed,
+      pointsDiscount,
+      totalAmount: roundMoney(Math.max(0, breakdown.totalAmount - discountAmount - pointsDiscount)),
+    },
   };
 };
 
@@ -161,6 +211,43 @@ const createBooking = async (seekerId, payload, ipAddress = null) => {
       runtimeConfig,
     });
 
+    // Apply optional promo coupon (reduces seeker totalAmount; hostPayout stays untouched)
+    let appliedCoupon = null;
+    let discountAmount = 0;
+    if (payload.couponCode) {
+      const validated = await validateAndComputeCoupon({
+        code: payload.couponCode,
+        userId: seekerId,
+        baseAmount: price.baseAmount,
+        bookingType: payload.bookingType,
+        tx,
+      });
+      appliedCoupon = validated.coupon;
+      discountAmount = validated.discountAmount;
+    }
+
+    // Apply optional ParkCoins redemption (hostPayout stays untouched)
+    let pointsUsed = 0;
+    let pointsDiscount = 0;
+    if (payload.usePoints) {
+      const [seekerRec, ptsCfg] = await Promise.all([
+        tx.user.findUnique({ where: { id: seekerId }, select: { pointsBalance: true } }),
+        getPointsConfig(),
+      ]);
+      const remainingBase = Math.max(0, price.baseAmount - discountAmount);
+      const redemption = calculatePointsRedemption({
+        userBalance: seekerRec?.pointsBalance ?? 0,
+        baseAmount: remainingBase,
+        config: ptsCfg,
+      });
+      pointsUsed = redemption.pointsUsed;
+      pointsDiscount = redemption.pointsDiscount;
+    }
+
+    const finalTotalAmount = roundMoney(
+      Math.max(0, price.totalAmount - discountAmount - pointsDiscount)
+    );
+
     let initialStatus;
     if (runtimeConfig.requirePaymentBeforeConfirm) {
       initialStatus = BOOKING_STATUS.PENDING_PAYMENT;
@@ -184,7 +271,11 @@ const createBooking = async (seekerId, payload, ipAddress = null) => {
         serviceFee: price.serviceFee,
         gstAmount: price.gstAmount,
         depositAmount: price.depositAmount,
-        totalAmount: price.totalAmount,
+        couponCode: appliedCoupon ? appliedCoupon.code : null,
+        discountAmount,
+        pointsUsed,
+        pointsDiscount,
+        totalAmount: finalTotalAmount,
         commission: price.commission,
         hostPayout: price.hostPayout,
         checkInOtp: generateNumericOtp(4),
@@ -192,6 +283,32 @@ const createBooking = async (seekerId, payload, ipAddress = null) => {
       },
       include: { spot: { include: { pricing: true } }, vehicle: true },
     });
+
+    if (appliedCoupon) {
+      await tx.coupon.update({
+        where: { id: appliedCoupon.id },
+        data: { usedCount: { increment: 1 } },
+      });
+      await tx.couponRedemption.create({
+        data: {
+          couponId: appliedCoupon.id,
+          userId: seekerId,
+          bookingId: created.id,
+          discountAmount,
+        },
+      });
+    }
+
+    if (pointsUsed > 0) {
+      await adjustPoints({
+        userId: seekerId,
+        points: -pointsUsed,
+        type: 'REDEEMED_BOOKING',
+        description: `Redeemed ${pointsUsed} ParkCoins on booking ${created.bookingCode}`,
+        bookingId: created.id,
+        tx,
+      });
+    }
 
     // Notify host (request) or both (instant confirmed)
     await sendNotification({

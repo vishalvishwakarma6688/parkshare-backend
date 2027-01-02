@@ -715,6 +715,35 @@ const updateInsuranceClaim = async (claimId, adminId, { status, adminNote = null
   return updated;
 };
 
+const listReferrals = async () => {
+  const referrals = await prisma.referral.findMany({
+    include: {
+      referrer: true,
+      referred: true,
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+  });
+
+  const rewarded = referrals.filter((r) => r.status === 'REWARDED');
+  const pending = referrals.filter((r) => r.status === 'PENDING');
+  const totalRewardedAmount = roundMoney(rewarded.reduce((sum, r) => sum + (r.rewardAmount || 0), 0));
+
+  return {
+    summary: {
+      total: referrals.length,
+      rewarded: rewarded.length,
+      pending: pending.length,
+      totalRewardedAmount,
+    },
+    items: referrals.map((r) => ({
+      ...r,
+      referrer: sanitizeUser(r.referrer, { includeContact: true }),
+      referred: sanitizeUser(r.referred, { includeContact: true }),
+    })),
+  };
+};
+
 module.exports = {
   getDashboardMetrics,
   listPendingListings,
@@ -743,4 +772,5 @@ module.exports = {
   deleteFaq,
   listInsuranceClaims,
   updateInsuranceClaim,
+  listReferrals,
 };
